@@ -54,7 +54,8 @@ dependencies {
 tasks.register("writeIvyDescriptor") {
     val artifactVersion = providers.exec {
         workingDir(rootProject.projectDir.parentFile)
-        commandLine("bash", "scripts/version.sh")
+        // Git for Windows supplies a Bash that understands its worktree paths and line endings.
+        commandLine("git", "-c", "alias.fork-version=!bash scripts/version.sh", "fork-version")
     }.standardOutput.asText.get().trim().removePrefix("v")
     val runtime = configurations.named("releaseRuntimeClasspath")
         .flatMap { it.incoming.resolutionResult.rootComponent }
