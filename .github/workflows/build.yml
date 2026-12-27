@@ -20,7 +20,7 @@ jobs:
   host:
     runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install build dependencies
         run: |
@@ -40,7 +40,7 @@ jobs:
         run: echo "hash=$(sh tools/dep-pins.sh)" >> "$GITHUB_OUTPUT"
 
       - name: Cache built dependencies
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           # Not our own builds: they rebuild every run, and their CMake caches
           # hold this checkout's absolute paths.
@@ -77,7 +77,7 @@ jobs:
     env:
       EMSDK_VERSION: 7.0.5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install build dependencies
         run: |
@@ -85,7 +85,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential ninja-build meson imagemagick
 
-      - uses: mymindstorm/setup-emsdk@v16
+      - uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
         with:
           version: ${{ env.EMSDK_VERSION }}
           actions-cache-folder: emsdk-cache
@@ -125,7 +125,7 @@ jobs:
                  -delay 10 -loop 0                            corpus/anim.gif
           node wasm/smoke-test.mjs build-wasm/fakeroot/wasm/${{ matrix.name }}.js corpus/*
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.name }}-wasm-${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
           path: |
@@ -138,7 +138,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -154,7 +154,7 @@ jobs:
           echo "Building ${name#v}"
           echo "version=${name#v}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: 21
           distribution: temurin
@@ -162,7 +162,7 @@ jobs:
       # Empty on purpose: the action's default installs the legacy "tools"
       # package, which Google removed, failing sdkmanager outright. The
       # runner image already has the SDK and NDK.
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: ""
 
@@ -184,7 +184,7 @@ jobs:
         run: echo "hash=$(sh tools/dep-pins.sh)" >> "$GITHUB_OUTPUT"
 
       - name: Cache built dependencies
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           # Gradle's CMake tree is path-bound throughout, so keyed on the checkout.
           path: android/library/.cxx
