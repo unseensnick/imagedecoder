@@ -59,7 +59,9 @@ sh tools/fuzz.sh -max_total_time=300
 On 64-bit Linux, exercise failure paths via the linker's wrappers. These
 simulate a missing sRGB profile and an allocation failure during WebP EXIF
 copy, then count releases. The WebP animation header must also be usable
-before the final byte arrives.
+before the final byte arrives and the frame count available at EOF before
+the first full decode. With `avifenc`, the same probe checks that the 2x8
+AVIF grid reports successive changed bands, including their chroma edges.
 
 ```sh
 . tools/harness-flags.sh

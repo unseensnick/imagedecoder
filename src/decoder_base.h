@@ -333,7 +333,7 @@ public:
     m_source.push(data, size);
   }
 
-  void mark_complete() { m_source.mark_complete(); }
+  virtual void mark_complete() { m_source.mark_complete(); }
 
   bool source_complete() const { return m_source.complete(); }
 

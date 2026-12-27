@@ -69,6 +69,15 @@ bool WebpDecoder::read_header() {
   return true;
 }
 
+void WebpDecoder::mark_complete() {
+  BaseDecoder::mark_complete();
+  // A streaming open already returned its header. Publish the final frame
+  // and loop counts before a caller decides whether to decode an animation.
+  if (m_has_info && m_animated) {
+    read_metadata();
+  }
+}
+
 BaseDecoder::StepResult WebpDecoder::decode_impl(const DecodeOptions &opts) {
 
   if (!read_header()) {

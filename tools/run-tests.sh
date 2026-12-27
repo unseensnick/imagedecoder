@@ -110,7 +110,9 @@ n=$("$CLI" frames --rgba8 "$WORK/sub.apng" 2>/dev/null | grep -c '^  frame') || 
 [ "$n" = 2 ] && check "sub.apng has 2 frames" 0 || check "sub.apng has 2 frames (got $n)" 1
 
 if [ -n "${FAILURE_TEST:-}" ]; then
-  "$FAILURE_TEST" "$WORK/srgb.png" "$WORK/rot.webp" "$WORK/anim.webp"
+  set -- "$WORK/srgb.png" "$WORK/rot.webp" "$WORK/anim.webp"
+  if [ -f "$WORK/grid420.avif" ]; then set -- "$@" "$WORK/grid420.avif"; fi
+  "$FAILURE_TEST" "$@"
 fi
 
 echo "pixel checks"

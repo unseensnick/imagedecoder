@@ -1,5 +1,6 @@
 // GNU ld's --wrap confines allocation failure to the exact call under test.
 // See tools/TESTING.md for how to link against the normal static library.
+#include "decoder_avif.h"
 #include "decoder_png.h"
 #include "decoder_webp.h"
 
@@ -54,8 +55,39 @@ static std::vector<uint8_t> read_bytes(const char *path) {
   return {std::istreambuf_iterator<char>(input), {}};
 }
 
+// Each newly decoded cell row can also fix two rows at its 4:2:0 edge.
+// A decoder that delays all output until EOF must fail this check.
+static bool check_grid(const std::vector<uint8_t> &grid) {
+  AvifDecoder decoder;
+  DecodeOptions opts;
+  opts.output_mode = OutputMode::Rgba8;
+  uint32_t rows = 0, partials = 0;
+  size_t at = 0;
+  while (at < grid.size()) {
+    size_t length = std::min<size_t>(157, grid.size() - at);
+    decoder.push_data(grid.data() + at, length);
+    at += length;
+    if (at == grid.size()) decoder.mark_complete();
+    const auto step = decoder.decode(opts);
+    if (step.complete) return step.finished && partials >= 2;
+    if (!step.changed) continue;
+    const auto &r = step.rect;
+    if (r.x != 0 || r.width != 256 || r.y > rows || rows - r.y > 2 ||
+        r.y + r.height <= rows || r.y + r.height > 512) {
+      return false;
+    }
+    rows = r.y + r.height;
+    ++partials;
+  }
+  return false;
+}
+
 int main(int argc, char **argv) {
-  if (argc != 4) return 2;
+  if (argc != 4 && argc != 5) return 2;
+  if (argc == 5) {
+    if (!check_grid(read_bytes(argv[4]))) return 1;
+    puts("AVIF grid produced incremental row updates");
+  }
   const auto png = read_bytes(argv[1]);
   const auto webp = read_bytes(argv[2]);
   const auto animation = read_bytes(argv[3]);
@@ -86,7 +118,12 @@ int main(int argc, char **argv) {
     if (decoder.read_header()) {
       if (decoder.decode({}).complete) return 1;
       decoder.push_data(&animation[i + 1], animation.size() - i - 1);
-      decoder.mark_complete();
+      BaseDecoder &stream = decoder;
+      stream.mark_complete();
+      if (stream.frame_count() != 2) {
+        fprintf(stderr, "missing WebP frame count at EOF before first decode\n");
+        return 1;
+      }
       if (!decoder.decode({}).finished || decoder.frame_count() != 2) return 1;
       puts("animation opened before EOF and completed without reopening");
       return 0;
