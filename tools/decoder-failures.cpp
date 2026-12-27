@@ -55,6 +55,14 @@ static std::vector<uint8_t> read_bytes(const char *path) {
   return {std::istreambuf_iterator<char>(input), {}};
 }
 
+static uint32_t converted;
+extern "C" avifResult __real_avifImageYUVToRGB(const avifImage *, avifRGBImage *);
+extern "C" avifResult __wrap_avifImageYUVToRGB(const avifImage *image,
+                                               avifRGBImage *rgb) {
+  converted += image->height;
+  return __real_avifImageYUVToRGB(image, rgb);
+}
+
 // Each newly decoded cell row can also fix two rows at its 4:2:0 edge.
 // A decoder that delays all output until EOF must fail this check.
 static bool check_grid(const std::vector<uint8_t> &grid) {
@@ -69,7 +77,12 @@ static bool check_grid(const std::vector<uint8_t> &grid) {
     at += length;
     if (at == grid.size()) decoder.mark_complete();
     const auto step = decoder.decode(opts);
-    if (step.complete) return step.finished && partials >= 2;
+    if (step.complete) {
+      // Count actual conversion work as well as the advertised dirty bands.
+      // Each boundary needs at most two edge rows and two rows of context.
+      return step.finished && partials >= 2 && converted >= 512 &&
+             converted <= 512 + 4 * partials;
+    }
     if (!step.changed) continue;
     const auto &r = step.rect;
     if (r.x != 0 || r.width != 256 || r.y > rows || rows - r.y > 2 ||
