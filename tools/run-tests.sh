@@ -61,6 +61,15 @@ open(w + '/rot.png', 'wb').write(png + chunk(b'IEND', b''))
 rgb = png[:33] + chunk(b'sRGB', bytes([0])) + png[33:]
 open(w + '/srgb.png', 'wb').write(rgb + chunk(b'IEND', b''))
 
+# Duplicate primaries give Little CMS a singular matrix. Gamma correction
+# must still run even when there's no usable RGB profile for a transform.
+header = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 2, 1, 8, 2, 0, 0, 0))
+header += chunk(b'gAMA', struct.pack('>I', 100000))
+tail = chunk(b'IDAT', zlib.compress(bytes([0, 42, 70, 202, 199, 89, 111]))) + chunk(b'IEND', b'')
+for name, green in [('rgb', (30000, 60000)), ('singular', (64000, 33000))]:
+    chroma = struct.pack('>8I', 31270, 32900, 64000, 33000, *green, 15000, 6000)
+    open(w + '/' + name + '-chrm.png', 'wb').write(header + chunk(b'cHRM', chroma) + tail)
+
 # Ensure the image payload ends before the EXIF chunk arrives.
 def riff(t, d):
     return t + struct.pack('<I', len(d)) + d + b'\x00' * (len(d) % 2)
@@ -110,18 +119,24 @@ n=$("$CLI" frames --rgba8 "$WORK/sub.apng" 2>/dev/null | grep -c '^  frame') || 
 [ "$n" = 2 ] && check "sub.apng has 2 frames" 0 || check "sub.apng has 2 frames (got $n)" 1
 
 if [ -n "${FAILURE_TEST:-}" ]; then
-  set -- "$WORK/srgb.png" "$WORK/rot.webp" "$WORK/anim.webp"
+  set -- "$WORK/srgb.png" "$WORK/rot.webp" "$WORK/anim.webp" "$WORK/rgb-chrm.png"
   if [ -f "$WORK/grid420.avif" ]; then set -- "$@" "$WORK/grid420.avif"; fi
   "$FAILURE_TEST" "$@"
 fi
 
 echo "pixel checks"
+"$CLI" decode --rgba8 --out "$WORK/gamma.rgba" "$WORK/singular-chrm.png"
+"$CLI" decode --rgba8 --srgb --out "$WORK/gamma-srgb.rgba" "$WORK/singular-chrm.png"
+"$CLI" stream --chunk 1 --srgb --rgba8 "$WORK/singular-chrm.png"
 "$CLI" decode --rgba8 --orient --out "$WORK/rot.rgba" "$WORK/rot.png"
 "$CLI" decode --rgba8 --out "$WORK/sub.rgba" "$WORK/sub.apng"
 python3 - "$WORK" <<'PY'
 from pathlib import Path
 import sys
 folder = Path(sys.argv[1])
+for name in ('gamma.rgba', 'gamma-srgb.rgba'):
+    if (folder / name).read_bytes() != bytes((112, 142, 229, 255, 228, 158, 175, 255)):
+        sys.exit(name + ": expected gamma-corrected pixels despite invalid primaries")
 red, blue = bytes((255, 0, 0, 255)), bytes((0, 0, 255, 255))
 if (folder / "rot.rgba").read_bytes() != (blue * 10 + red * 10) * 60:
     sys.exit("orientation 6: expected blue left and red right")

@@ -304,9 +304,8 @@ bool PngDecoder::read_icc_profile() {
     m_src_profile = cmsCreateRGBProfile(&whitepoint, &primaries, cmsgamma);
 
     cmsFreeToneCurve(cmsgamma[0]);
-    if (!m_src_profile) {
-      throw std::runtime_error("Failed to create PNG color profile");
-    }
+    // Singular primaries can yield no profile. Keep libpng's gamma
+    // correction in on_info and skip only the optional colour transform.
     return false;
   }
 

@@ -57,8 +57,10 @@ sh tools/fuzz.sh -max_total_time=300
 ```
 
 On 64-bit Linux, exercise failure paths via the linker's wrappers. These
-simulate a missing sRGB profile and an allocation failure during WebP EXIF
-copy, then count releases. The WebP animation header must also be usable
+check that missing sRGB profiles are rejected, optional RGB profiles
+fall back to gamma correction, and failed WebP EXIF copies release both
+handles. The PNG corpus also covers identical red and green primaries
+without any wrappers. The WebP animation header must also be usable
 before the final byte arrives and the frame count available at EOF before
 the first full decode. With `avifenc`, the same probe checks that the 2x8
 AVIF grid reports successive changed bands and only converts the new rows
@@ -68,7 +70,8 @@ and their chroma edges.
 . tools/harness-flags.sh
 c++ -std=c++20 -O2 -Isrc $INC tools/decoder-failures.cpp \
   -o build/decoder-failures -L"$F/lib" -limagedecoder $LIBS \
-  -Wl,--wrap=cmsCreate_sRGBProfile,--wrap=WebPDemuxGetChunk,--wrap=_Znwm \
+  -Wl,--wrap=cmsCreate_sRGBProfile,--wrap=cmsCreateRGBProfile \
+  -Wl,--wrap=WebPDemuxGetChunk,--wrap=_Znwm \
   -Wl,--wrap=WebPDemuxReleaseChunkIterator,--wrap=WebPDemuxDelete,--wrap=avifImageYUVToRGB
 FAILURE_TEST=build/decoder-failures sh tools/run-tests.sh
 ```

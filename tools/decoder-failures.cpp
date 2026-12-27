@@ -11,11 +11,18 @@
 
 using namespace imagedecoder;
 
-static int profiles, releases, demuxes;
+static int profiles, rgb_profiles, releases, demuxes;
 static bool fail_copy;
 
 extern "C" cmsHPROFILE __wrap_cmsCreate_sRGBProfile() {
   ++profiles;
+  return nullptr;
+}
+
+extern "C" cmsHPROFILE __wrap_cmsCreateRGBProfile(const cmsCIExyY *,
+                                                 const cmsCIExyYTRIPLE *,
+                                                 cmsToneCurve *const[3]) {
+  ++rgb_profiles;
   return nullptr;
 }
 
@@ -96,9 +103,9 @@ static bool check_grid(const std::vector<uint8_t> &grid) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 4 && argc != 5) return 2;
-  if (argc == 5) {
-    if (!check_grid(read_bytes(argv[4]))) return 1;
+  if (argc != 5 && argc != 6) return 2;
+  if (argc == 6) {
+    if (!check_grid(read_bytes(argv[5]))) return 1;
     puts("AVIF grid produced incremental row updates");
   }
   const auto png = read_bytes(argv[1]);
@@ -114,6 +121,21 @@ int main(int argc, char **argv) {
     if (profiles != 1) return 1;
     puts("sRGB allocation failure rejected");
   }
+
+  const auto chroma = read_bytes(argv[4]);
+  for (bool srgb : {false, true}) {
+    PngDecoder decoder;
+    decoder.set_data(chroma.data(), chroma.size());
+    DecodeOptions opts;
+    opts.output_mode = OutputMode::Rgba8;
+    opts.srgb_output = srgb;
+    const int before = rgb_profiles;
+    const auto step = decoder.decode(opts);
+    const std::vector<uint8_t> expected{112, 142, 229, 255, 228, 158, 175, 255};
+    if (!step.finished || rgb_profiles != before + 1 || decoder.buffer() != expected)
+      return 1;
+  }
+  puts("unavailable RGB profile preserved gamma-corrected pixels");
 
   try {
     WebpDecoder decoder;
