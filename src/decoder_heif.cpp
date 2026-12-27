@@ -378,14 +378,8 @@ BaseDecoder::StepResult HeifDecoder::decode_impl(const DecodeOptions &opts) {
     }
   }
 
-  struct ImageGuard {
-    heif_image *img;
-    ~ImageGuard() {
-      if (img) {
-        heif_image_release(img);
-      }
-    }
-  } image_guard{image};
+  std::unique_ptr<heif_image, decltype(&heif_image_release)> image_guard(
+      image, heif_image_release);
 
   int decoded_bits = m_luma_bits;
   // Sampled stills go on a band at a time, so no region-sized frame is kept.
@@ -428,8 +422,7 @@ BaseDecoder::StepResult HeifDecoder::decode_impl(const DecodeOptions &opts) {
     m_duration_ms = (uint32_t)std::min<uint64_t>(ms, MAX_FRAME_DURATION_MS);
   }
 
-  heif_image_release(image);
-  image_guard.img = nullptr;
+  image_guard.reset();
 
   if (!planar && !streamed) {
     finish_rows(dec, opts, work_stride, decoded_bits, 0, dec.original_height);
@@ -805,6 +798,8 @@ const GainmapData *HeifDecoder::gainmap() {
              : heif_chroma_interleaved_RGB,
       nullptr);
   heif_image_handle_release(handle);
+  std::unique_ptr<heif_image, decltype(&heif_image_release)> image_guard(
+      image, heif_image_release);
   if (err.code != heif_error_Ok || !image) {
     return nullptr;
   }
@@ -841,7 +836,6 @@ const GainmapData *HeifDecoder::gainmap() {
       }
     }
   }
-  heif_image_release(image);
   return m_gainmap.empty() ? nullptr : &m_gainmap;
 }
 

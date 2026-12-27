@@ -1,7 +1,8 @@
 # Testing
 
-Nothing here runs in CI. To verify a change, run the whole suite below from
-the repo root; every step must exit 0.
+CI runs the host corpus and decoder failure tests with `avifenc`, the Android
+JNI check and the WebAssembly smoke tests. For the full suite, run the steps
+below from the repository root. Each should exit 0.
 
 ## Dependencies
 
@@ -56,10 +57,38 @@ sh tools/sanitize.sh
 sh tools/fuzz.sh -max_total_time=300
 ```
 
+On 64-bit Linux, exercise failure paths via the linker's wrappers. These
+check that missing sRGB profiles are rejected, optional RGB profiles
+fall back to gamma correction, and failed WebP EXIF copies release both
+handles. The PNG corpus also covers identical red and green primaries
+without any wrappers. The WebP animation header must also be usable
+before the final byte arrives and the frame count available at EOF before
+the first full decode. With `avifenc`, the same probe checks that the 2x8
+AVIF grid reports successive changed bands and only converts the new rows
+and their chroma edges.
+
+```sh
+sh tools/run-failure-tests.sh
+```
+
+For Android builds, the nested CMake builds need both Ninja and the host
+`pkg-config` on `PATH`. On Windows add `<SDK>/cmake/3.22.1/bin` and the
+directory containing `pkg-config.exe` before starting Gradle. Set
+`ANDROID_HOME` to the SDK and use JDK 21. From `android/`, build the AAR
+and the isolated test package with:
+
+```powershell
+.\gradlew.bat :library:assembleRelease :library:assembleDebugAndroidTest --no-daemon
+```
+
+On a disposable emulator, `FrameLifetimeTest` checks that closing the decoder
+invalidates its borrowed partial frame while leaving a whole frame readable.
+
 For Android or WASM changes, also run:
 
 ```sh
-(cd android && ./gradlew :library:assembleRelease) && sh tools/check-jni.sh
+(cd android && ./gradlew :library:assembleRelease --no-daemon) && sh tools/check-jni.sh
+(cd android && ./gradlew :library:connectedDebugAndroidTest --no-daemon)
 node wasm/smoke-test.mjs build-wasm/fakeroot/wasm/imagedecoder.js $C/*.*
 ```
 

@@ -36,17 +36,16 @@ bool WebpDecoder::read_header() {
 
   bool alpha = features.has_alpha != 0 || m_animated;
 
-  if (m_animated) {
-    if (m_source.complete()) {
-      WebPData data = {m_source.data(), m_source.size()};
-      WebPDemuxer *demux = WebPDemux(&data);
-      if (demux) {
-        uint32_t frames = WebPDemuxGetI(demux, WEBP_FF_FRAME_COUNT);
-        m_frame_count = checked_frame_count(frames);
-        m_loop_count = WebPDemuxGetI(demux, WEBP_FF_LOOP_COUNT);
-        WebPDemuxDelete(demux);
-      }
-    } else {
+  // Android fixes the oriented dimensions when the header is returned. A
+  // VP8X file advertising EXIF may put it after the last compressed pixel.
+  const bool has_exif = m_source.size() >= 21 &&
+                        memcmp(m_source.data() + 12, "VP8X", 4) == 0 &&
+                        (m_source.data()[20] & EXIF_FLAG);
+  if (has_exif && !m_source.complete()) {
+    const uint8_t *p = m_source.data() + 4;
+    const uint64_t length = p[0] | (p[1] << 8) | (p[2] << 16) |
+                            ((uint64_t)p[3] << 24);
+    if (m_source.size() < length + 8) {
       return false;
     }
   }
@@ -62,12 +61,21 @@ bool WebpDecoder::read_header() {
       .sample_type = SampleType::Integer,
       .bits = 8,
   };
-  if (m_source.complete()) {
+  if (m_source.complete() || has_exif) {
     read_metadata();
   }
 
   m_has_info = true;
   return true;
+}
+
+void WebpDecoder::mark_complete() {
+  BaseDecoder::mark_complete();
+  // A streaming open already returned its header. Publish the final frame
+  // and loop counts before a caller decides whether to decode an animation.
+  if (m_has_info && m_animated) {
+    read_metadata();
+  }
 }
 
 BaseDecoder::StepResult WebpDecoder::decode_impl(const DecodeOptions &opts) {
@@ -80,6 +88,11 @@ BaseDecoder::StepResult WebpDecoder::decode_impl(const DecodeOptions &opts) {
     return {true, 0, {}};
   }
 
+  // The canvas is known from VP8X, but the animation decoder needs every
+  // frame. Let the streaming caller keep feeding this decoder until EOF.
+  if (m_animated && !m_source.complete()) {
+    return {};
+  }
   if (m_row_stride == 0) {
     const size_t stride = layout_stride(info, opts);
     m_buffer.assign(checked_buffer_bytes(stride, info.original_height), 0);
@@ -185,15 +198,21 @@ void WebpDecoder::read_metadata() {
   if (m_metadata_read) {
     return;
   }
-  // Before completion only the ICC profile, which precedes the image, is read.
   m_metadata_read = m_source.complete();
   WebPData data = {m_source.data(), m_source.size()};
   WebPDemuxState state;
-  WebPDemuxer *demux = WebPDemuxPartial(&data, &state);
+  std::unique_ptr<WebPDemuxer, decltype(&WebPDemuxDelete)> owner(
+      WebPDemuxPartial(&data, &state), WebPDemuxDelete);
+  auto *demux = owner.get();
   if (!demux) {
     return;
   }
 
+  if (m_animated && state == WEBP_DEMUX_DONE) {
+    m_frame_count =
+        checked_frame_count(WebPDemuxGetI(demux, WEBP_FF_FRAME_COUNT));
+    m_loop_count = WebPDemuxGetI(demux, WEBP_FF_LOOP_COUNT);
+  }
   uint32_t flags = WebPDemuxGetI(demux, WEBP_FF_FORMAT_FLAGS);
 
   WebPChunkIterator chunk;
@@ -214,13 +233,12 @@ void WebpDecoder::read_metadata() {
   }
 
   if ((flags & EXIF_FLAG) && WebPDemuxGetChunk(demux, "EXIF", 1, &chunk)) {
+    std::unique_ptr<WebPChunkIterator, decltype(&WebPDemuxReleaseChunkIterator)>
+        release(&chunk, WebPDemuxReleaseChunkIterator);
     if (chunk.chunk.bytes && chunk.chunk.size > 0) {
       m_exif.assign(chunk.chunk.bytes, chunk.chunk.bytes + chunk.chunk.size);
     }
-    WebPDemuxReleaseChunkIterator(&chunk);
   }
-
-  WebPDemuxDelete(demux);
 
   info.orientation = (uint32_t)exif_orientation(m_exif.data(), m_exif.size());
 }
@@ -324,10 +342,6 @@ void WebpDecoder::prepare_srgb(const DecodeOptions &opts) {
 
 BaseDecoder::StepResult
 WebpDecoder::decode_animation(const DecodeOptions &opts) {
-  if (!m_source.complete()) {
-    return {};
-  }
-
   if (!m_anim) {
     read_metadata();
 

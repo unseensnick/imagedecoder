@@ -96,10 +96,21 @@ uint32_t checked_frame_count(uint64_t frames) {
   return frames > MAX_FRAMES ? MAX_FRAMES : (uint32_t)frames;
 }
 
+cmsHPROFILE create_srgb_profile() {
+  auto profile = cmsCreate_sRGBProfile();
+  if (!profile) {
+    throw std::bad_alloc();
+  }
+  return profile;
+}
+
 cmsHPROFILE create_srgb_gray() {
   cmsFloat64Number params[5] = {2.4, 1. / 1.055, 0.055 / 1.055, 1. / 12.92,
                                 0.04045};
   cmsToneCurve *gamma = cmsBuildParametricToneCurve(NULL, 4, params);
+  if (!gamma) {
+    throw std::bad_alloc();
+  }
   cmsCIExyY d65 = {0.3127, 0.3290, 1.0};
   cmsHPROFILE profile = cmsCreateGrayProfile(&d65, gamma);
   cmsFreeToneCurve(gamma);
@@ -270,7 +281,7 @@ SrgbTransform::SrgbTransform(const ImageInfo &info, cmsHPROFILE src_profile,
   }
 
   bool gray = info.color == ColorFamily::Gray;
-  cmsHPROFILE dst = gray ? create_srgb_gray() : cmsCreate_sRGBProfile();
+  cmsHPROFILE dst = gray ? create_srgb_gray() : create_srgb_profile();
   if (!dst) {
     throw std::runtime_error("Failed to create sRGB profile");
   }

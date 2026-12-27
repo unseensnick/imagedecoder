@@ -273,6 +273,7 @@ size_t checked_buffer_bytes(size_t stride, uint32_t height);
 
 uint32_t checked_frame_count(uint64_t frames);
 
+cmsHPROFILE create_srgb_profile();
 cmsHPROFILE create_srgb_gray();
 
 class SrgbTransform final {
@@ -332,7 +333,7 @@ public:
     m_source.push(data, size);
   }
 
-  void mark_complete() { m_source.mark_complete(); }
+  virtual void mark_complete() { m_source.mark_complete(); }
 
   bool source_complete() const { return m_source.complete(); }
 

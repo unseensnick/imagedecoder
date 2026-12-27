@@ -15,6 +15,7 @@ public:
   ~WebpDecoder() override;
 
   bool read_header() override;
+  void mark_complete() override;
   StepResult decode_impl(const DecodeOptions &opts) override;
 
   uint32_t frame_count() const override { return m_frame_count; }

@@ -298,9 +298,14 @@ bool PngDecoder::read_icc_profile() {
     cmsToneCurve *cmsgamma[3];
     cmsgamma[0] = cmsgamma[1] = cmsgamma[2] = cmsBuildGamma(NULL, 2.2);
 
+    if (!cmsgamma[0]) {
+      throw std::bad_alloc();
+    }
     m_src_profile = cmsCreateRGBProfile(&whitepoint, &primaries, cmsgamma);
 
     cmsFreeToneCurve(cmsgamma[0]);
+    // Singular primaries can yield no profile. Keep libpng's gamma
+    // correction in on_info and skip only the optional colour transform.
     return false;
   }
 
@@ -308,7 +313,7 @@ bool PngDecoder::read_icc_profile() {
     int intent;
     m_to_rgb = true;
     png_get_sRGB(m_png, m_pinfo, &intent);
-    m_src_profile = cmsCreate_sRGBProfile();
+    m_src_profile = create_srgb_profile();
     cmsSetHeaderRenderingIntent(m_src_profile, intent);
     return true;
   }

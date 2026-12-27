@@ -1,16 +1,18 @@
-name: Build
+name: Build and release
 
 on:
   push:
-    branches: [master]
-    tags: ["*"]
-    paths-ignore: ["**.md"]
+    branches: [reikai]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   # Portable core, built for the host: catches compile errors the Android
@@ -24,7 +26,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential ninja-build nasm meson
+            build-essential ninja-build nasm meson pkg-config imagemagick libavif-bin
 
       # jxl-rs, for a source build: only when no prebuilt matches the pins.
       - name: Install Rust
@@ -47,15 +49,18 @@ jobs:
             !build/fakeroot/src/ep_imagedecoder*
           key: deps-v2-linux-x86_64-${{ steps.pins.outputs.hash }}
 
-      # Library only - cli/ is an example, not a deliverable.
-      # FETCH_PREBUILT_DEPS downloads the release built for this pin set
-      # instead of compiling it (~25 min); falls back to source if none exists yet.
+      # Use the CMake default (mpreg-ca/imagedecoder) for all prebuilt archives.
       - name: Build
         run: |
           cmake -S . -B build \
-            -DIMAGEDECODER_FETCH_PREBUILT_DEPS=ON \
-            -DIMAGEDECODER_PREBUILT_REPO="$GITHUB_REPOSITORY"
-          cmake --build build --target ep_imagedecoder -j"$(nproc)"
+            -DIMAGEDECODER_FETCH_PREBUILT_DEPS=ON
+          cmake --build build --target ep_imagedecoder_cli -j"$(nproc)"
+
+      - name: Run the corpus and decoder failure tests
+        run: |
+          # tools/run-tests.sh treats the AVIF grid checks as optional outside CI.
+          command -v avifenc
+          sh tools/run-failure-tests.sh
 
   # The JavaScript module (imagedecoder.js + .wasm), threaded, then a Node
   # smoke test: every format decodes, and streamed matches whole.
@@ -103,8 +108,7 @@ jobs:
         run: |
           emcmake cmake -S . -B build-wasm -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DIMAGEDECODER_WASM_THREADS=${{ matrix.threads }} \
-            -DIMAGEDECODER_FETCH_PREBUILT_DEPS=ON \
-            -DIMAGEDECODER_PREBUILT_REPO="$GITHUB_REPOSITORY"
+            -DIMAGEDECODER_FETCH_PREBUILT_DEPS=ON
           cmake --build build-wasm -j"$(nproc)"
 
       - name: Smoke test
@@ -131,14 +135,28 @@ jobs:
   # The Android library, plus the JNI check (needs the .so and Kotlin already built).
   android:
     runs-on: ubuntu-26.04
-    permissions:
-      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Version
+        id: version
+        run: |
+          name=$(bash scripts/version.sh)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            semver='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+            [[ "$GITHUB_REF_NAME" =~ $semver ]] || { echo "$GITHUB_REF_NAME is not a semver tag"; exit 1; }
+            [ "$name" = "$GITHUB_REF_NAME" ] || { echo "scripts/version.sh reports $name, not $GITHUB_REF_NAME"; exit 1; }
+          fi
+          echo "Building ${name#v}"
+          echo "version=${name#v}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v6
         with:
-          java-version: 17
+          java-version: 21
           distribution: temurin
 
       # Empty on purpose: the action's default installs the legacy "tools"
@@ -152,7 +170,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential ninja-build nasm meson unzip
+            build-essential ninja-build nasm meson pkg-config unzip
 
       # jxl-rs, for a source build, for each ABI Gradle builds.
       - name: Install Rust
@@ -172,34 +190,54 @@ jobs:
           path: android/library/.cxx
           key: deps-v2-android-${{ github.event.repository.name }}-${{ steps.pins.outputs.hash }}
 
-      - name: Build the AAR
+      - name: Build the AAR and Ivy descriptor
         working-directory: android
-        run: sh gradlew :library:assembleRelease
-        env:
-          GITHUB_REF_NAME: ${{ github.ref_name }}
-          GITHUB_REF_TYPE: ${{ github.ref_type }}
+        run: sh gradlew :library:assembleRelease :library:writeIvyDescriptor --no-daemon
 
       # A wrong JNI signature compiles/links cleanly and fails only at call time.
       - name: Check JNI bindings
         run: sh tools/check-jni.sh
 
-      # Every build leaves a downloadable AAR; an untagged one is versioned
-      # <short sha>-SNAPSHOT by the gradle module.
-      - uses: actions/upload-artifact@v7
+      - name: Collect
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir dist
+          cp android/library/build/outputs/aar/library-release.aar "dist/imagedecoder-$VERSION.aar"
+          cp "android/library/build/outputs/ivy/ivy-$VERSION.xml" dist/
+          ls -l dist
+
+      # The release job's input on a tag, and a manual run's only output.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: imagedecoder-aar-${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
-          path: android/library/build/outputs/aar/*.aar
+          name: imagedecoder-${{ steps.version.outputs.version }}
+          path: dist/
           if-no-files-found: error
 
-      # Only a tagged build publishes to Maven Central under the tag.
-      - name: Publish to Maven Central
-        if: github.ref_type == 'tag'
-        working-directory: android
-        run: sh gradlew publishToMavenCentral
+  release:
+    needs: [host, wasm, android]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: imagedecoder-${{ needs.android.outputs.version }}
+          path: dist
+
+      # Upload both files while the release is still a draft to avoid
+      # publishing an AAR without the descriptor a consumer needs.
+      - name: Publish
         env:
-          GITHUB_REF_NAME: ${{ github.ref_name }}
-          GITHUB_REF_TYPE: ${{ github.ref_type }}
-          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVENCENTRALUSERNAME }}
-          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVENCENTRALPASSWORD }}
-          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNINGINMEMORYKEY }}
-          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNINGINMEMORYKEYPASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          prerelease=()
+          case "${TAG%%+*}" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$TAG" --draft "${prerelease[@]}" --verify-tag --title "$TAG" \
+            --notes "Built from $GITHUB_SHA by $RUN_URL."
+          gh release upload "$TAG" dist/*
+          gh release edit "$TAG" --draft=false

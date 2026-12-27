@@ -1,4 +1,27 @@
-# imagedecoder
+# imagedecoder (Reikai's fork)
+
+This is [Reikai](https://github.com/unseensnick/Reikai)'s fork of
+[mpreg-ca/imagedecoder](https://github.com/mpreg-ca/imagedecoder) for Android.
+The `reikai` branch starts at upstream tag `19`. It fixes
+streamed WebP orientation and animation, AVIF grid updates, PNG colour fallback
+and the lifetime of borrowed Android frames. See the [changelog](CHANGELOG.md).
+
+## Branches and releases
+
+- `master` mirrors upstream. Fork changes land on `reikai`.
+- Pull requests and pushes to `reikai` test the native decoder, WebAssembly and
+  JNI, and leave the Android AAR and Ivy descriptor as workflow artifacts.
+  Builds fetch matching [upstream dependencies](https://github.com/mpreg-ca/imagedecoder/releases)
+  or build them from source.
+- A pushed `v<upstream>.<minor>.<patch>` tag on the fork branch publishes the pair
+  as a GitHub release after all checks pass. For example, `v19.1.0` would publish
+  `imagedecoder-19.1.0.aar` and `ivy-19.1.0.xml`. [scripts/version.sh](scripts/version.sh)
+  ignores upstream integer tags. [Manual builds](.github/workflows/build.yml) only
+  upload workflow artifacts.
+
+See [Testing](tools/TESTING.md) for the local build and verification steps.
+
+## Features
 
 - Streaming
 - Animation
@@ -21,6 +44,30 @@
 | JPEG 2000 | OpenJPEG          | whole file                     |                       | ICC       |      |                           | alpha                    |
 
 ## Android
+
+For a published fork version, point only `ca.mpreg:imagedecoder` at the fork's releases.
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        exclusiveContent {
+            forRepository {
+                ivy("https://github.com/unseensnick/imagedecoder/releases/download") {
+                    patternLayout {
+                        artifact("v[revision]/[artifact]-[revision].[ext]")
+                        ivy("v[revision]/ivy-[revision].xml")
+                    }
+                    metadataSources { ivyDescriptor() }
+                }
+            }
+            filter { includeModule("ca.mpreg", "imagedecoder") }
+        }
+    }
+}
+```
+
+Use the version without its leading `v`.
 
 ```kotlin
 dependencies {
@@ -77,6 +124,12 @@ ImageDecoder.open(inputStream).use { dec ->
 Peak memory for a 3000x12000 page at `sampleSize = 8`, against a plain decode: JPEG 282 → 9 MB, PNG 284 → 11 MB, TIFF 285 → 19 MB, JPEG 2000 566 → 29 MB, lossy WebP 280 → 10 MB.
 
 To decode while downloading, open with `complete = false`, then call `pushData(bytes)` as they arrive and `markComplete()` at the end. `decodeNext()` throws `NeedMoreDataException` until it can show something, and returns frames with `partial = true` (and a dirty rectangle) until the image is whole.
+
+A partial frame borrows its pixels. Use it before the next decode, rewind or
+decoder close. A whole frame owns its pixels until that frame closes.
+Animated WebP can open from its canvas header but waits for completion to
+decode frames. WebP with EXIF may need the entire container at open time to
+report the correctly oriented dimensions.
 
 ## Building
 
