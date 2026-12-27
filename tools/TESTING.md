@@ -56,10 +56,38 @@ sh tools/sanitize.sh
 sh tools/fuzz.sh -max_total_time=300
 ```
 
+On 64-bit Linux, exercise failure paths via the linker's wrappers. These
+simulate a missing sRGB profile and an allocation failure during WebP EXIF
+copy, then count releases. The WebP animation header must also be usable
+before the final byte arrives.
+
+```sh
+. tools/harness-flags.sh
+c++ -std=c++20 -O2 -Isrc $INC tools/decoder-failures.cpp \
+  -o build/decoder-failures -L"$F/lib" -limagedecoder $LIBS \
+  -Wl,--wrap=cmsCreate_sRGBProfile,--wrap=WebPDemuxGetChunk,--wrap=_Znwm \
+  -Wl,--wrap=WebPDemuxReleaseChunkIterator,--wrap=WebPDemuxDelete
+FAILURE_TEST=build/decoder-failures sh tools/run-tests.sh
+```
+
+For Android builds, the nested CMake builds need both Ninja and the host
+`pkg-config` on `PATH`. On Windows add `<SDK>/cmake/3.22.1/bin` and the
+directory containing `pkg-config.exe` before starting Gradle. Set
+`ANDROID_HOME` to the SDK and use JDK 21. From `android/`, build the AAR
+and the isolated test package with:
+
+```powershell
+.\gradlew.bat :library:assembleRelease :library:assembleDebugAndroidTest --no-daemon
+```
+
+On a disposable emulator, `FrameLifetimeTest` checks that closing the decoder
+invalidates its borrowed partial frame while leaving a whole frame readable.
+
 For Android or WASM changes, also run:
 
 ```sh
-(cd android && ./gradlew :library:assembleRelease) && sh tools/check-jni.sh
+(cd android && ./gradlew :library:assembleRelease --no-daemon) && sh tools/check-jni.sh
+(cd android && ./gradlew :library:connectedDebugAndroidTest --no-daemon)
 node wasm/smoke-test.mjs build-wasm/fakeroot/wasm/imagedecoder.js $C/*.*
 ```
 

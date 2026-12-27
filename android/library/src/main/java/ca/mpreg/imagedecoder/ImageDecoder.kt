@@ -148,8 +148,8 @@ class ImageDecoder private constructor(
 
     /**
      * One decoded frame. A whole frame owns native pixels, outliving the decoder until [close].
-     * A [partial] one views the decoder's, valid until the next [decodeNext] or [rewind], which
-     * close it.
+     * A [partial] one views the decoder's, valid until the next decode, [rewind], or
+     * [ImageDecoder.close].
      */
     class Frame private constructor(
         buffer: ByteBuffer,
@@ -483,7 +483,10 @@ class ImageDecoder private constructor(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         // Under the monitor, so an in-flight decode finishes first.
-        synchronized(this) { nativeFree() }
+        synchronized(this) {
+            expirePartial()
+            nativeFree()
+        }
     }
 
     private fun checkOpen() {

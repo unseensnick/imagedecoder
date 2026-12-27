@@ -78,6 +78,12 @@ Peak memory for a 3000x12000 page at `sampleSize = 8`, against a plain decode: J
 
 To decode while downloading, open with `complete = false`, then call `pushData(bytes)` as they arrive and `markComplete()` at the end. `decodeNext()` throws `NeedMoreDataException` until it can show something, and returns frames with `partial = true` (and a dirty rectangle) until the image is whole.
 
+A partial frame borrows its pixels. Use it before the next decode, rewind or
+decoder close. A whole frame owns its pixels until that frame closes.
+Animated WebP can open from its canvas header but waits for completion to
+decode frames. WebP with EXIF may need the entire container at open time to
+report the correctly oriented dimensions.
+
 ## Building
 
 CMake 3.22+, Ninja, Meson (for dav1d), a C++20 compiler, and Rust 1.89+ with cargo (for jxl-rs, the JPEG XL decoder, wrapped in `jxlrs/`). The superbuild fetches and builds every dependency into `build/fakeroot`:

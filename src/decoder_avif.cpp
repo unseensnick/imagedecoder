@@ -280,14 +280,9 @@ BaseDecoder::StepResult AvifDecoder::decode_impl(const DecodeOptions &opts) {
         !matches_header(m_dec->image)) {
       return {};
     }
-    convert(dec, work_stride, rows);
-    if (opts.srgb_output) {
-      SrgbTransform(dec, m_src_profile, true)
-          .apply(m_buffer.data(), work_stride, 0, rows);
-    }
-    finish_layout(m_buffer.data(), work_stride, dec, opts, 0, rows);
+    const uint32_t first = convert_rows(dec, opts, work_stride, rows);
     m_emitted = true;
-    const InvalidRect grown{0, m_rows, dec.original_width, rows - m_rows};
+    const InvalidRect grown{0, first, dec.original_width, rows - first};
     m_rows = rows;
     return {false, 0, grown, work_stride};
   }
@@ -319,7 +314,6 @@ BaseDecoder::StepResult AvifDecoder::decode_impl(const DecodeOptions &opts) {
     fail("Failed to decode AVIF", r, m_dec);
   }
   m_emitted = true;
-  m_rows = 0;
 
   if (!m_progressive && m_advance_frame) {
     m_advance_frame = false;
@@ -341,14 +335,9 @@ BaseDecoder::StepResult AvifDecoder::decode_impl(const DecodeOptions &opts) {
              m_take.height == m_view.height) {
     stream_rows(dec, opts, work_stride);
   } else {
-    convert(dec, work_stride, dec.original_height);
-    if (opts.srgb_output) {
-      SrgbTransform(dec, m_src_profile, true)
-          .apply(m_buffer.data(), work_stride, 0, dec.original_height);
-    }
-    finish_layout(m_buffer.data(), work_stride, dec, opts, 0,
-                  dec.original_height);
+    convert_rows(dec, opts, work_stride, dec.original_height);
   }
+  m_rows = 0;
 
   if (m_progressive) {
     // An earlier layer: the whole picture, at lower quality.
@@ -398,11 +387,38 @@ bool AvifDecoder::matches_header(const avifImage *img) const {
   return true;
 }
 
-// The top [rows] of the current image into m_buffer as dec lays it out: the
-// view straight in, or at its own size first when it has to be cropped and
-// turned (whole views only). The image already matches the header.
+// Continue at the first new row. For 4:2:0 the previous bottom edge may
+// change as more chroma arrives. Recompute that edge with context on both
+// sides, keeping the view start even and the earlier rows untouched.
+uint32_t AvifDecoder::convert_rows(const ImageInfo &dec, const DecodeOptions &opts,
+                                   size_t work_stride, uint32_t rows) {
+  uint32_t first = m_rows;
+  uint32_t start = first;
+  if (m_format == AVIF_PIXEL_FORMAT_YUV420 && first) {
+    first = (first - 1) & ~1u;
+    start = first >= 2 ? first - 2 : 0;
+  }
+  if (first < rows) {
+    if (start < first) {
+      auto *context = m_buffer.data() + start * work_stride;
+      m_native.assign(context, context + (first - start) * work_stride);
+    }
+    convert(dec, work_stride, start, rows);
+    if (start < first) {
+      memcpy(m_buffer.data() + start * work_stride, m_native.data(),
+             (first - start) * work_stride);
+    }
+    if (opts.srgb_output) {
+      SrgbTransform(dec, m_src_profile, true)
+          .apply(m_buffer.data(), work_stride, first, rows - first);
+    }
+    finish_layout(m_buffer.data(), work_stride, dec, opts, first, rows - first);
+  }
+  return first;
+}
+
 void AvifDecoder::convert(const ImageInfo &dec, size_t work_stride,
-                          uint32_t rows) {
+                          uint32_t start, uint32_t rows) {
   const avifImage *img = m_dec->image;
   const bool direct = m_turn == 1 && m_take.x == m_view.x &&
                       m_take.y == m_view.y && m_take.width == m_view.width &&
@@ -422,7 +438,8 @@ void AvifDecoder::convert(const ImageInfo &dec, size_t work_stride,
       }
     }
   } view;
-  const avifCropRect rect = {m_view.x, m_view.y, m_view.width, rows};
+  const avifCropRect rect = {m_view.x, m_view.y + start, m_view.width,
+                             rows - start};
   if (!view.img ||
       avifImageSetViewRect(view.img, img, &rect) != AVIF_RESULT_OK) {
     throw std::runtime_error("Failed to view AVIF rows");
@@ -437,13 +454,13 @@ void AvifDecoder::convert(const ImageInfo &dec, size_t work_stride,
   if (direct) {
     // Rows below [rows] keep what an earlier step left, or zeroes.
     m_buffer.resize(checked_buffer_bytes(work_stride, dec.original_height));
-    dst = m_buffer.data();
+    dst = m_buffer.data() + start * work_stride;
   } else {
     m_native.resize(checked_buffer_bytes(native_stride, m_view.height));
     dst = m_native.data();
   }
 
-  convert_view(dec, src, dst, native_stride, rows);
+  convert_view(dec, src, dst, native_stride, rows - start);
 
   if (direct) {
     return;

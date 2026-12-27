@@ -682,7 +682,10 @@ static int cmd_stream(const Args &a) {
     Run whole = decode_all(*whole_dec, data, a.options, 0);
     Run part = decode_all(*part_dec, data, a.options, chunk);
 
-    bool same = whole_dec->buffer() == part_dec->buffer();
+    bool same = whole.frames == part.frames && whole.durations == part.durations &&
+                whole.out_info.width == part.out_info.width &&
+                whole.out_info.height == part.out_info.height &&
+                whole.out_info.orientation == part.out_info.orientation;
     printf("%s: chunk=%zu  whole=%u steps / part=%u steps  frames %zu/%zu  "
            "identical=%s\n",
            path, chunk, whole.steps, part.steps, whole.frames.size(),

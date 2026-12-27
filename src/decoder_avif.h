@@ -67,7 +67,10 @@ private:
   void read_metadata();
   void find_gainmap();
   bool matches_header(const avifImage *img) const;
-  void convert(const ImageInfo &dec, size_t work_stride, uint32_t rows);
+  uint32_t convert_rows(const ImageInfo &dec, const DecodeOptions &opts,
+                        size_t work_stride, uint32_t rows);
+  void convert(const ImageInfo &dec, size_t work_stride, uint32_t start,
+               uint32_t rows);
   void convert_view(const ImageInfo &dec, const avifImage *src, uint8_t *dst,
                     size_t stride, uint32_t rows);
   void stream_rows(const ImageInfo &dec, const DecodeOptions &opts,

@@ -106,7 +106,7 @@ bool JpegDecoder::read_header() {
   m_progressive = jpeg_has_multiple_scans(&m_jinfo);
 
   if (jcs == JCS_CMYK || jcs == JCS_YCCK) {
-    m_src_profile = cmsCreate_sRGBProfile();
+    m_src_profile = create_srgb_profile();
   } else {
     m_src_profile = read_icc_profile();
   }
@@ -499,7 +499,7 @@ void JpegDecoder::open_cmyk_transform() {
     throw std::runtime_error("Failed to load CMYK profile");
   }
   if (!m_cmyk_target_profile) {
-    m_cmyk_target_profile = cmsCreate_sRGBProfile();
+    m_cmyk_target_profile = create_srgb_profile();
   }
   const cmsUInt32Number in_type =
       m_jinfo.saw_Adobe_marker ? TYPE_CMYK_8_REV : TYPE_CMYK_8;
@@ -531,7 +531,9 @@ const GainmapData *JpegDecoder::gainmap() {
 
   m_gainmap_read = true;
 
-  uhdr_codec_private_t *dec = uhdr_create_decoder();
+  std::unique_ptr<uhdr_codec_private_t, decltype(&uhdr_release_decoder)> owner(
+      uhdr_create_decoder(), uhdr_release_decoder);
+  auto *dec = owner.get();
   if (!dec) {
     return nullptr;
   }
@@ -561,6 +563,7 @@ const GainmapData *JpegDecoder::gainmap() {
       size_t stride = (size_t)map->stride[UHDR_PLANE_Y] * in;
 
       if (src && stride >= (size_t)map->w * in) {
+        check_dimensions(map->w, map->h);
         m_gainmap.width = map->w;
         m_gainmap.height = map->h;
         m_gainmap.channels = channels;
@@ -581,7 +584,6 @@ const GainmapData *JpegDecoder::gainmap() {
     }
   }
 
-  uhdr_release_decoder(dec);
   return m_gainmap.empty() ? nullptr : &m_gainmap;
 }
 
@@ -803,7 +805,9 @@ void JpegDecoder::probe_gainmap() {
     m_hdr_kind = HdrKind::None;
   }
 
-  uhdr_codec_private_t *dec = uhdr_create_decoder();
+  std::unique_ptr<uhdr_codec_private_t, decltype(&uhdr_release_decoder)> owner(
+      uhdr_create_decoder(), uhdr_release_decoder);
+  auto *dec = owner.get();
   if (!dec) {
     return;
   }
@@ -846,8 +850,6 @@ void JpegDecoder::probe_gainmap() {
       }
     }
   }
-
-  uhdr_release_decoder(dec);
 }
 
 } // namespace imagedecoder
