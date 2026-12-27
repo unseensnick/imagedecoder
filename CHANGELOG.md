@@ -2,7 +2,7 @@
 
 Changes in Reikai's fork of [mpreg-ca/imagedecoder](https://github.com/mpreg-ca/imagedecoder).
 
-## [Unreleased]
+## [19.1.0] - 2026-12-27
 
 Based on upstream 19.
 
