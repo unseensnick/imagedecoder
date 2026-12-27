@@ -1,15 +1,7 @@
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+
 plugins {
     alias(libs.plugins.android.library)
-    id("com.vanniktech.maven.publish") version "0.37.0"
-}
-
-val tag = if (System.getenv("GITHUB_REF_TYPE") == "tag") {
-    System.getenv("GITHUB_REF_NAME")
-} else {
-    val baseVersion = providers.exec {
-        commandLine("git", "rev-parse", "--short", "HEAD")
-    }.standardOutput.asText.map { it.trim() }.getOrElse("unknown")
-    "$baseVersion-SNAPSHOT"
 }
 
 android {
@@ -57,37 +49,47 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }
 
-afterEvaluate {
-    mavenPublishing {
-        coordinates("ca.mpreg", "imagedecoder", tag)
-
-        pom {
-            name.set("imagedecoder")
-            description.set("imagedecoder")
-            inceptionYear.set("2026")
-            url.set("https://github.com/mpreg-ca/imagedecoder")
-            licenses {
-                license {
-                    name.set("MIT License")
-                    url.set("https://opensource.org/licenses/MIT")
-                    distribution.set("repo")
-                }
+// GitHub releases have no Maven metadata. Ship the AAR's resolved runtime
+// dependencies in the descriptor so consumers can use the same coordinate.
+tasks.register("writeIvyDescriptor") {
+    val artifactVersion = providers.exec {
+        workingDir(rootProject.projectDir.parentFile)
+        commandLine("bash", "scripts/version.sh")
+    }.standardOutput.asText.get().trim().removePrefix("v")
+    val runtime = configurations.named("releaseRuntimeClasspath")
+        .flatMap { it.incoming.resolutionResult.rootComponent }
+    val descriptor = layout.buildDirectory.file("outputs/ivy/ivy-$artifactVersion.xml")
+    inputs.property("version", artifactVersion)
+    val resolved = runtime.map { root ->
+        root.dependencies
+            .filterIsInstance<ResolvedDependencyResult>()
+            .mapNotNull { it.selected.moduleVersion }
+            .distinctBy { "${it.group}:${it.name}" }
+            .sortedBy { "${it.group}:${it.name}" }
+            .joinToString("\n") {
+                """        <dependency org="${it.group}" name="${it.name}" rev="${it.version}" conf="default->default"/>"""
             }
-            developers {
-                developer {
-                    id.set("wwww-wwww")
-                    name.set("w")
-                    url.set("https://github.com/wwww-wwww/")
-                }
-            }
-            scm {
-                url.set("https://github.com/mpreg-ca/imagedecoder/")
-                connection.set("scm:git:git://github.com/mpreg-ca/imagedecoder.git")
-                developerConnection.set("scm:git:ssh://git@github.com/mpreg-ca/imagedecoder.git")
-            }
-        }
-
-        publishToMavenCentral(automaticRelease = true)
-        signAllPublications()
+    }
+    inputs.property("dependencies", resolved)
+    outputs.file(descriptor)
+    doLast {
+        val dependencies = resolved.get()
+        descriptor.get().asFile.apply { parentFile.mkdirs() }.writeText(
+            """
+            |<?xml version="1.0" encoding="UTF-8"?>
+            |<ivy-module version="2.0">
+            |    <info organisation="ca.mpreg" module="imagedecoder" revision="$artifactVersion"/>
+            |    <configurations>
+            |        <conf name="default"/>
+            |    </configurations>
+            |    <publications>
+            |        <artifact name="imagedecoder" type="aar" ext="aar" conf="default"/>
+            |    </publications>
+            |    <dependencies>
+            |$dependencies
+            |    </dependencies>
+            |</ivy-module>
+            |""".trimMargin()
+        )
     }
 }

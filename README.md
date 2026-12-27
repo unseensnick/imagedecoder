@@ -1,4 +1,27 @@
-# imagedecoder
+# imagedecoder (Reikai's fork)
+
+This is [Reikai](https://github.com/unseensnick/Reikai)'s fork of
+[mpreg-ca/imagedecoder](https://github.com/mpreg-ca/imagedecoder) for Android.
+The `reikai` branch starts at upstream tag `19`. It fixes
+streamed WebP orientation and animation, AVIF grid updates, PNG colour fallback
+and the lifetime of borrowed Android frames. See the [changelog](CHANGELOG.md).
+
+## Branches and releases
+
+- `master` mirrors upstream. Fork changes land on `reikai`.
+- Pull requests and pushes to `reikai` test the native decoder, WebAssembly and
+  JNI, and leave the Android AAR and Ivy descriptor as workflow artifacts.
+  Builds fetch matching [upstream dependencies](https://github.com/mpreg-ca/imagedecoder/releases)
+  or build them from source.
+- A pushed `v<upstream>.<minor>.<patch>` tag on the fork branch publishes the pair
+  as a GitHub release after all checks pass. For example, `v19.1.0` would publish
+  `imagedecoder-19.1.0.aar` and `ivy-19.1.0.xml`. [scripts/version.sh](scripts/version.sh)
+  ignores upstream integer tags. [Manual builds](.github/workflows/build.yml) only
+  upload workflow artifacts.
+
+See [Testing](tools/TESTING.md) for the local build and verification steps.
+
+## Features
 
 - Streaming
 - Animation
@@ -21,6 +44,30 @@
 | JPEG 2000 | OpenJPEG          | whole file                     |                       | ICC       |      |                           | alpha                    |
 
 ## Android
+
+For a published fork version, point only `ca.mpreg:imagedecoder` at the fork's releases.
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        exclusiveContent {
+            forRepository {
+                ivy("https://github.com/unseensnick/imagedecoder/releases/download") {
+                    patternLayout {
+                        artifact("v[revision]/[artifact]-[revision].[ext]")
+                        ivy("v[revision]/ivy-[revision].xml")
+                    }
+                    metadataSources { ivyDescriptor() }
+                }
+            }
+            filter { includeModule("ca.mpreg", "imagedecoder") }
+        }
+    }
+}
+```
+
+Use the version without its leading `v`.
 
 ```kotlin
 dependencies {

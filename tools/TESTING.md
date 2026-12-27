@@ -1,7 +1,8 @@
 # Testing
 
-Nothing here runs in CI. To verify a change, run the whole suite below from
-the repo root; every step must exit 0.
+CI runs the host corpus and decoder failure tests with `avifenc`, the Android
+JNI check and the WebAssembly smoke tests. For the full suite, run the steps
+below from the repository root. Each should exit 0.
 
 ## Dependencies
 
@@ -67,13 +68,7 @@ AVIF grid reports successive changed bands and only converts the new rows
 and their chroma edges.
 
 ```sh
-. tools/harness-flags.sh
-c++ -std=c++20 -O2 -Isrc $INC tools/decoder-failures.cpp \
-  -o build/decoder-failures -L"$F/lib" -limagedecoder $LIBS \
-  -Wl,--wrap=cmsCreate_sRGBProfile,--wrap=cmsCreateRGBProfile \
-  -Wl,--wrap=WebPDemuxGetChunk,--wrap=_Znwm \
-  -Wl,--wrap=WebPDemuxReleaseChunkIterator,--wrap=WebPDemuxDelete,--wrap=avifImageYUVToRGB
-FAILURE_TEST=build/decoder-failures sh tools/run-tests.sh
+sh tools/run-failure-tests.sh
 ```
 
 For Android builds, the nested CMake builds need both Ninja and the host
